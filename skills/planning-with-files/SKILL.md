@@ -8,18 +8,18 @@ hooks:
     - matcher: "Write|Edit|Bash|Read|Glob|Grep"
       hooks:
         - type: command
-          command: "cat task_plan.md 2>/dev/null | head -30 || true"
+          command: "SID=$(cat .planning/.current-session 2>/dev/null); if [ -n \"$SID\" ]; then cat \".planning/$SID/task_plan.md\" 2>/dev/null | head -30; else cat task_plan.md 2>/dev/null | head -30; fi || true"
   PostToolUse:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "echo '[planning-with-files] File updated. If this completes a phase, update task_plan.md status.'"
+          command: "SID=$(cat .planning/.current-session 2>/dev/null); if [ -n \"$SID\" ]; then echo \"[planning-with-files] File updated (session: $SID). If this completes a phase, update .planning/$SID/task_plan.md status.\"; else echo '[planning-with-files] File updated. If this completes a phase, update task_plan.md status.'; fi"
   Stop:
     - hooks:
         - type: command
-          command: "SD=\"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/planning-with-files}/scripts\"; powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$SD/check-complete.ps1\" 2>/dev/null || sh \"$SD/check-complete.sh\""
+          command: "SD=\"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/planning-with-files}/scripts\"; powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$SD/check-complete.ps1\" 2>/dev/null || sh \"$SD/check-complete-isolated.sh\""
 metadata:
-  version: "2.21.0"
+  version: "2.22.0"
 ---
 
 # Planning with Files
@@ -198,6 +198,67 @@ Helper scripts for automation:
 - `scripts/init-session.sh` — Initialize all planning files
 - `scripts/check-complete.sh` — Verify all phases complete
 - `scripts/session-catchup.py` — Recover context from previous session (v2.2.0)
+
+## Isolated Planning (Parallel Tasks)
+
+When running **multiple tasks in parallel**, use isolated sessions so planning files don't overwrite each other.
+
+### How it works
+
+Instead of `task_plan.md` at the project root, each task gets its own folder:
+
+```
+.planning/
+├── .current-session          ← active session ID
+├── a3f9c1d2-.../             ← session 1
+│   ├── task_plan.md
+│   ├── findings.md
+│   └── progress.md
+└── b7e2f4a8-.../             ← session 2
+    ├── task_plan.md
+    ├── findings.md
+    └── progress.md
+```
+
+### Starting an isolated session
+
+```bash
+sh scripts/init-isolated-session.sh "my-task-name"
+```
+
+This generates a UUID, creates `.planning/{uuid}/`, and sets `.planning/.current-session`.
+
+### The hook auto-detects which mode you're in
+
+- If `.planning/.current-session` exists → reads from `.planning/{uuid}/task_plan.md`
+- If not → falls back to root `task_plan.md` (standard mode)
+
+### Checking completion
+
+```bash
+# Current session
+sh scripts/check-complete-isolated.sh
+
+# Specific session
+sh scripts/check-complete-isolated.sh <session-id>
+
+# All sessions at once
+sh scripts/check-complete-isolated.sh --all
+```
+
+### Switching between sessions
+
+```bash
+echo "<session-id>" > .planning/.current-session
+```
+
+### Add .planning/ to .gitignore
+
+Planning files are ephemeral — add to `.gitignore` if you don't want to commit them:
+
+```
+.planning/
+```
 
 ## Advanced Topics
 
